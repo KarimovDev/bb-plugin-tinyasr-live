@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { definePluginApp, useComposer } from "@get-bb/plugin-sdk/app";
+import { definePluginApp, useComposer, useComposers } from "@get-bb/plugin-sdk/app";
 import { languages } from "./src/assets";
 import { expiry, difference, files, modes, size, type Preferences } from "./src/preferences";
 import { read, save, subscribe } from "./src/store";
@@ -23,6 +23,7 @@ function Wave() {
 // A layout change can remount an open popup. Only a fresh action may
 // request microphone access. Consume that intent exactly once.
 let pending: { key: string; at: number } | undefined;
+let openDialog: ((key: string) => void) | undefined;
 function Button() {
   const c = useComposer();
   return (
@@ -31,8 +32,21 @@ function Button() {
       title="TinyASR Live"
       aria-label="TinyASR Live"
       className="inline-flex size-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
-      onClick={() => {
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
         pending = { key: c.key, at: Date.now() };
+        // Choose once per tap. The keyboard and rotation can change BB's
+        // composer layout while this session is open.
+        if (
+          openDialog &&
+          typeof HTMLDialogElement !== "undefined" &&
+          typeof HTMLDialogElement.prototype.showModal === "function" &&
+          window.matchMedia("(max-width: 767px), (any-pointer: coarse)").matches
+        ) {
+          event.currentTarget.focus({ preventScroll: true });
+          openDialog(c.key);
+          return;
+        }
         if (!c.experimental_openPopup("listen")) pending = undefined;
       }}
     >
@@ -319,7 +333,15 @@ function Replay({ audio }: { audio: Blob }) {
 // Preserve a finished review only during a responsive layout
 // change. Closing the popup or switching drafts drops this transient copy.
 let moving: { key: string; status: Status } | undefined;
-function Transcript({ status: s, edit }: { status: Status; edit: (v: string) => void }) {
+function Transcript({
+  status: s,
+  edit,
+  mobile,
+}: {
+  status: Status;
+  edit: (v: string) => void;
+  mobile: boolean;
+}) {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = end.current;
@@ -328,7 +350,7 @@ function Transcript({ status: s, edit }: { status: Status; edit: (v: string) => 
   if (s.stage === "review")
     return (
       <textarea
-        autoFocus
+        autoFocus={!mobile}
         dir="auto"
         aria-label="Review transcript"
         className="transcript"
@@ -365,27 +387,95 @@ function Transcript({ status: s, edit }: { status: Status; edit: (v: string) => 
 }
 function Popup() {
   const composer = useComposer();
+  return (
+    <Panel
+      composerKey={composer.key}
+      composer={composer}
+      close={() => composer.experimental_closePopup()}
+      mobile={false}
+    />
+  );
+}
+
+// Keep the mobile session outside the editor form and its dismissible drawer.
+// Only subscribe to drafts while the dialog is actually open.
+function Overlay() {
+  const [key, setKey] = useState<string>();
+  useLayoutEffect(() => {
+    openDialog = setKey;
+    return () => {
+      openDialog = undefined;
+    };
+  }, []);
+  return key ? <MobileDialog key={key} composerKey={key} close={() => setKey(undefined)} /> : null;
+}
+
+type Session = { composerKey: string; close: () => void };
+function MobileDialog({ composerKey, close }: Session) {
+  const composer = useComposers().find((c) => c.key === composerKey);
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (composer) return;
+    // A layout change can briefly unregister the original editor.
+    const timer = window.setTimeout(close, 800);
+    return () => window.clearTimeout(timer);
+  }, [composer, close]);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    const viewport = window.visualViewport;
+    function resize() {
+      if (!viewport) return;
+      dialog.style.setProperty("--ta-height", viewport.height + "px");
+      dialog.style.setProperty("--ta-top", viewport.offsetTop + "px");
+      const field = document.activeElement;
+      if (field?.matches("input, textarea") && dialog.contains(field)) {
+        field.scrollIntoView({ block: "nearest" });
+      }
+    }
+    resize();
+    dialog.showModal();
+    viewport?.addEventListener("resize", resize);
+    viewport?.addEventListener("scroll", resize);
+    return () => {
+      viewport?.removeEventListener("resize", resize);
+      viewport?.removeEventListener("scroll", resize);
+      dialog.close();
+    };
+  }, []);
+  return (
+    <dialog className="ta-dialog" ref={ref} aria-label="TinyASR Live" onCancel={close}>
+      <Panel composerKey={composerKey} composer={composer} close={close} mobile />
+    </dialog>
+  );
+}
+
+function Panel({
+  composerKey,
+  composer,
+  close,
+  mobile,
+}: Session & { composer: ReturnType<typeof useComposer> | undefined; mobile: boolean }) {
   const o = useOptions();
   const p = o.p;
   const active = useRef<ReturnType<typeof dictate> | null>(null);
   const [s, set] = useState<Status>();
   const last = useRef(s);
   useLayoutEffect(() => {
-    if (!pending && moving?.key === composer.key) set(moving.status);
+    if (!mobile && !pending && moving?.key === composerKey) set(moving.status);
     moving = undefined;
-  }, [composer.key]);
+  }, [composerKey, mobile]);
   last.current = s;
   useLayoutEffect(
     () => () => {
-      if (last.current?.stage === "review") {
-        const snapshot = { key: composer.key, status: last.current };
+      if (!mobile && last.current?.stage === "review") {
+        const snapshot = { key: composerKey, status: last.current };
         moving = snapshot;
         setTimeout(() => {
           if (moving === snapshot) moving = undefined;
         }, 800);
       }
     },
-    [composer.key],
+    [composerKey, mobile],
   );
   const [error, fail] = useState("");
   const [options, manage] = useState(false);
@@ -415,21 +505,26 @@ function Popup() {
       active.current?.cancel();
       active.current = null;
     },
-    [composer.key],
+    [composerKey],
   );
   useEffect(() => {
-    if (!p || once.current) return;
+    if (!p || !composer || once.current) return;
     once.current = true;
-    const clicked = pending?.key === composer.key && Date.now() - pending.at < 5000;
+    const clicked = pending?.key === composerKey && Date.now() - pending.at < 5000;
     pending = undefined;
 
     if (!p.installed.length) manage(true);
     else if (clicked) start();
-  }, [p]);
+  }, [p, composer, composerKey]);
   const review = s?.stage === "review";
   const setup = options || !p?.installed.length;
   return (
-    <div className="ta" role="group" aria-label="TinyASR dictation">
+    <div
+      className="ta"
+      role="group"
+      aria-label="TinyASR dictation"
+      onMouseDown={(event) => event.stopPropagation()}
+    >
       <style>{css}</style>
       <div className="col pop">
         <div className="row">
@@ -447,7 +542,7 @@ function Popup() {
                     : "Recording"}
             </span>
           ) : (
-            <button type="button" className="remove" onClick={() => composer.experimental_closePopup()}>
+            <button type="button" className="remove" onClick={close}>
               Close
             </button>
           )}
@@ -468,7 +563,7 @@ function Popup() {
               </span>
             </div>
             {review && s.audio && <Replay audio={s.audio} />}
-            <Transcript status={s} edit={(text) => set({ ...s, text })} />
+            <Transcript status={s} edit={(text) => set({ ...s, text })} mobile={mobile} />
             <div className="row">
               <button type="button" className="btn" onClick={reset}>
                 {review ? "Discard" : "Cancel"}
@@ -477,11 +572,18 @@ function Popup() {
                 <button
                   type="button"
                   className="primary start"
-                  disabled={!s.text.trim()}
+                  disabled={!composer || !s.text.trim()}
                   onClick={() => {
-                    composer.insert(s.text.trim(), { at: "cursor" });
+                    if (!composer) return;
+                    try {
+                      composer.insert(s.text.trim(), { at: "cursor" });
+                    } catch {
+                      fail("The draft is unavailable. Try again or copy the transcript.");
+                      return;
+                    }
                     last.current = undefined;
-                    composer.experimental_closePopup();
+                    set(undefined);
+                    close();
                   }}
                 >
                   Insert into draft
@@ -549,6 +651,7 @@ function Popup() {
   );
 }
 export default definePluginApp((app) => {
+  app.slots.experimental_appOverlay({ id: "mobile-dictation", component: Overlay });
   app.composer.customize({
     id: "dictation",
     actions: [{ id: "record", component: Button }],

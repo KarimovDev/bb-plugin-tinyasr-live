@@ -30,6 +30,13 @@ export const css = `
 .ta .item{padding:6px 2px;min-height:45px;border-bottom:1px solid var(--line)}
 .ta .item:last-child{border:none}
 .ta .pop{padding:15px;overflow:auto;max-height:min(70dvh,620px);overscroll-behavior:contain}
+.ta .pop>*{flex-shrink:0}
+.ta-dialog{position:fixed;inset:calc(var(--ta-top,0px) + var(--ta-height,100dvh) / 2) 0 auto;transform:translateY(-50%);margin:0 auto;padding:0;width:min(460px,calc(100% - 20px));max-width:none;max-height:none;background:var(--popover,Canvas);color:var(--popover-foreground,CanvasText);border:1px solid color-mix(in srgb,currentColor 15%,transparent);border-radius:18px;box-shadow:0 12px 50px #0003;overflow:hidden}
+.ta-dialog::backdrop{background:rgb(0 0 0 / 45%)}
+.ta-dialog .ta .pop{max-height:calc(var(--ta-height,100dvh) - 24px);padding:14px}
+.ta-dialog .ta :is(select,input,textarea){font-size:16px}
+.ta-dialog .ta :is(button,select,input){min-height:40px}
+.ta-dialog .ta summary{padding:10px 0}
 .ta .mark{color:var(--accent);display:inline-flex;align-items:center;gap:7px}
 .ta .meter{display:flex;gap:3px;align-items:center;justify-content:center;height:35px;overflow:hidden}
 .ta .meter i{flex:1;max-width:5px;border-radius:4px;background:var(--accent);opacity:.85}

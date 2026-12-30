@@ -15,6 +15,8 @@ Dictate into a BB draft using [TinyASR](https://github.com/dkaraush/tinyasr) on 
 
 ## Settings
 
+On phones, the waveform button opens a separate dialog that stays open when the keyboard appears or the screen rotates. If recording has already started, choose **Cancel → Settings** to change your preferences. You can also open **Settings → Plugins → TinyASR Live** without starting a recording.
+
 | Control | Behavior |
 | --- | --- |
 | Language | Auto detect chooses one installed language per recording. Select a specific language for short phrases or closely related languages. Removing that language restores Auto detect. |
@@ -32,7 +34,7 @@ Dictate into a BB draft using [TinyASR](https://github.com/dkaraush/tinyasr) on 
 - Only language installation fetches external files. GitHub receives ordinary download requests, including the requested file and your IP address. The plugin checks file sizes and SHA-256 against the pinned [manifest](src/assets.ts). After download the recognizer can run offline while the BB UI is available.
 - Models, vocabulary and preferences use IndexedDB per browser profile and origin. Different BB URLs on the same device can have separate downloads. Clear languages and vocabulary before uninstalling if you want to erase local data. Clearing browser site data also removes these settings.
 - Requires BB 0.52 or later and a secure context (HTTPS or localhost) with AudioWorklet, WebAssembly SIMD, Workers, IndexedDB and DecompressionStream. No external compiler, FFmpeg or cloud account is needed for dictation. Tested in Chromium on macOS. Browser support and available memory vary on mobile.
-- A recording stops after ten minutes. Keep the popup open while recording. Changing the layout during capture can interrupt it. Auto detection uses an initial speech sample for live modes. Select a fixed language when the first words are ambiguous. Norwegian writing variants use the same spoken language, so select one explicitly if spelling matters.
+- A recording stops after ten minutes. Keep the dictation window open while recording. Resizing a desktop window across BB's compact layout breakpoint can interrupt a desktop popup. Auto detection uses an initial speech sample for live modes. Select a fixed language when the first words are ambiguous. Norwegian writing variants use the same spoken language, so select one explicitly if spelling matters.
 
 ## Development
 

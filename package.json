@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-tinyasr-live",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Dictate into any draft with live, on-device speech recognition. Pick a language or let TinyASR detect it. No API key required.",
   "repository": {
     "type": "git",
